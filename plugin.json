@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "ai-reset-alert",
+  "displayName": "AI Reset Radar",
+  "version": "1.0.0",
+  "description": "Track public Codex and Antigravity (AGY) global quota reset announcements with zero-token pre-invocation alerts and a CRT-styled MCP App radar panel. Zero runtime dependencies.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open AI Reset Radar to check the latest Codex and Antigravity quota resets",
+    "Refresh AI Reset Radar and check if Codex or AGY has a new reset announcement",
+    "Summarize the recent Codex and Antigravity global reset cadence"
+  ],
+  "author": {
+    "name": "andrewlihhh",
+    "url": "https://github.com/andrewlihhh"
+  },
+  "homepage": "https://github.com/andrewlihhh/ai-reset-alert-plugin",
+  "repository": "https://github.com/andrewlihhh/ai-reset-alert-plugin",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "antigravity",
+    "quota",
+    "reset",
+    "radar",
+    "mcp-app"
+  ]
+}

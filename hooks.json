@@ -1,0 +1,11 @@
+{
+  "ai-reset-alert-notice": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/reset-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}
