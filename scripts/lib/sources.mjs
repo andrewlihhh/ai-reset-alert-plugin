@@ -116,7 +116,9 @@ export function parseCodexFyi(data) {
       window_end: asString(row.window_end),
       models: [],
       audience: asList(row.scope).join(', '),
+      summary_en: locale(row.summary, 'en', 'en-US'),
       summary_zh: locale(row.summary, 'zh-CN', 'zh'),
+      text_en: '',
       text_zh: '',
       quote_text: asString(row.quote_text),
       title: '',
@@ -162,7 +164,9 @@ function parseRssEvent(itemXml, platform, sourceName) {
     window_end: '',
     models: [],
     audience: '',
+    summary_en: '',
     summary_zh: description,
+    text_en: '',
     text_zh: '',
     quote_text: '',
     title,
@@ -211,7 +215,9 @@ export function parseCodexAtom(data) {
       window_end: '',
       models: [],
       audience: '',
+      summary_en: '',
       summary_zh: '',
+      text_en: '',
       text_zh: '',
       quote_text: summary,
       title,
@@ -250,7 +256,9 @@ export function parseAgyResets(data, statusLatest = null) {
       window_end: '',
       models: asList(row.models || extra.models),
       audience: '',
+      summary_en: locale(row.summary, 'en', 'en-US') || locale(extra.summary, 'en', 'en-US'),
       summary_zh: locale(row.summary, 'zh-CN') || locale(extra.summary, 'zh-CN'),
+      text_en: locale(row.textI18n, 'en', 'en-US') || locale(extra.textI18n, 'en', 'en-US'),
       text_zh: locale(row.textI18n, 'zh-CN') || locale(extra.textI18n, 'zh-CN'),
       quote_text: asString(row.quoteText || extra.quoteText),
       title: '',
@@ -286,7 +294,9 @@ export function parseAgyOnline(data) {
       window_end: '',
       models: asList(row.models),
       audience: asList(row.audience).join(', '),
+      summary_en: locale(row.summary, 'en', 'en-US'),
       summary_zh: locale(row.summary, 'zh'),
+      text_en: '',
       text_zh: '',
       quote_text: asString(row.quote),
       title: '',
@@ -506,7 +516,7 @@ export async function fetchSource(name, options = {}) {
     const body = await get(url, options);
     if (name === 'antigravity_resets_com') {
       let events = parseAgyResets(body);
-      if (events.length && (!events[0].summary_zh || !events[0].text_zh)) {
+      if (events.length && (!events[0].summary_zh || !events[0].text_zh || !events[0].summary_en)) {
         try {
           const statusBody = await get(AGY_STATUS_URL, options);
           const statusPayload = parseJson(statusBody, 'antigravity_status');

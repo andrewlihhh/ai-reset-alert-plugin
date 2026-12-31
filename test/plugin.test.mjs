@@ -24,9 +24,11 @@ import {
 import {
   isStale,
   loadSnapshot,
+  readLang,
   refreshAndSave,
   shouldTriggerRefresh,
   writeJsonAtomic,
+  writeLang,
 } from '../scripts/lib/state.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -66,7 +68,7 @@ test('all 6 feed parsers parse accurately and enforce state/audience/entity rule
         published_at: '2026-12-28T01:00:00Z',
         window_end: '2026-12-28T03:00:00Z',
         scope: ['Plus', 'Pro'],
-        summary: { 'zh-CN': '预计重置额度' },
+        summary: { en: 'Planned quota reset', 'zh-CN': '预计重置额度' },
         source_urls: ['https://codexreset.fyi/events/operator-reset-20261228'],
       },
       {
@@ -79,6 +81,13 @@ test('all 6 feed parsers parse accurately and enforce state/audience/entity rule
   assert.equal(codexFyi[0].canonical_id, 'id:operator-reset-20261228');
   assert.equal(codexFyi[0].audience, 'Plus, Pro');
   assert.equal(codexFyi[0].state, 'scheduled');
+  assert.equal(codexFyi[0].summary_en, 'Planned quota reset');
+  const codexSerialized = serializeEvent(codexFyi[0], 1);
+  assert.equal(codexSerialized.status_label_en, 'Scheduled');
+  assert.equal(codexSerialized.status_label_zh, '重置预告');
+  assert.equal(codexSerialized.detail_en, 'Planned quota reset');
+  assert.equal(codexSerialized.detail_zh, '预计重置额度');
+  assert.match(codexSerialized.time_label_en, /UTC/);
 
   const airesetCodex = parseAiresetCodex(`
     <rss><channel>
@@ -129,13 +138,15 @@ test('all 6 feed parsers parse accurately and enforce state/audience/entity rule
     {
       tweetId: '2000000000000000002',
       url: 'https://x.com/agy/status/2000000000000000002',
-      summary: { 'zh-CN': '全量配额已重置' },
-      textI18n: { 'zh-CN': '我们已为所有人重置额度。' },
+      summary: { en: 'Global quota reset completed', 'zh-CN': '全量配额已重置' },
+      textI18n: { en: 'We have reset quota for everyone.', 'zh-CN': '我们已为所有人重置额度。' },
       authorHandle: '@antigravity',
     },
   );
   assert.equal(agyResets.length, 1);
+  assert.equal(agyResets[0].summary_en, 'Global quota reset completed');
   assert.equal(agyResets[0].summary_zh, '全量配额已重置');
+  assert.equal(agyResets[0].text_en, 'We have reset quota for everyone.');
   assert.equal(agyResets[0].text_zh, '我们已为所有人重置额度。');
   assert.equal(agyResets[0].author_handle, '@antigravity');
 
@@ -159,6 +170,8 @@ test('all 6 feed parsers parse accurately and enforce state/audience/entity rule
   }));
   assert.equal(agyOnline.length, 1);
   assert.equal(agyOnline[0].audience, 'everyone, pro');
+
+  assert.equal(readLang(makeTempDir(), {}), 'en');
 
   const airesetAgy = parseAiresetAgy(`
     <rss><channel>
@@ -309,6 +322,7 @@ test('reset-hook handles cold-start, unseen alert, repeat suppression, and invoc
       canonical_id: 'id:evt-2',
       state: 'completed',
       published_at: '2026-12-31T02:00:00Z',
+      summary_en: 'New global reset completed',
       summary_zh: '新一轮全局重置完成',
       proof_url: 'https://x.com/openai/status/2',
       source_names: ['codexreset_fyi'],
@@ -329,13 +343,15 @@ test('reset-hook handles cold-start, unseen alert, repeat suppression, and invoc
     }));
     assert.deepEqual(skipped, {});
 
-    const alerted = JSON.parse(execFileSync(process.execPath, [HOOK_SCRIPT], {
+    // Default language is English.
+    const alertedEn = JSON.parse(execFileSync(process.execPath, [HOOK_SCRIPT], {
       input: JSON.stringify({ invocationNum: 0 }),
       env,
       encoding: 'utf8',
     }));
-    assert.equal(alerted.injectSteps[0].systemMessage.systemMessage, '');
-    assert.match(alerted.injectSteps[0].systemMessage.metadata.user_markdown, /新一轮全局重置完成/);
+    assert.equal(alertedEn.injectSteps[0].systemMessage.systemMessage, '');
+    assert.match(alertedEn.injectSteps[0].systemMessage.metadata.user_markdown, /New AI Quota Reset Update/);
+    assert.match(alertedEn.injectSteps[0].systemMessage.metadata.user_markdown, /New global reset completed/);
 
     // Subsequent call after alert is silent again.
     const after = JSON.parse(execFileSync(process.execPath, [HOOK_SCRIPT], {
@@ -344,6 +360,34 @@ test('reset-hook handles cold-start, unseen alert, repeat suppression, and invoc
       encoding: 'utf8',
     }));
     assert.deepEqual(after, {});
+
+    // Switching persisted language to zh emits Chinese callout on the next unseen event.
+    writeLang(dir, 'zh');
+    assert.equal(readLang(dir), 'zh');
+    const ev3 = serializeEvent({
+      platform: 'codex',
+      canonical_id: 'id:evt-3',
+      state: 'completed',
+      published_at: '2026-12-31T03:00:00Z',
+      summary_en: 'Third global reset completed',
+      summary_zh: '新一轮全局重置完成',
+      proof_url: 'https://x.com/openai/status/3',
+      source_names: ['codexreset_fyi'],
+    }, 2);
+    writeJsonAtomic(snapPath, {
+      schema_version: 1,
+      generated_at: new Date().toISOString(),
+      latest: { codex: ev3, antigravity: null },
+      events: [ev3, ev2, ev1],
+      health: {},
+    });
+    const alertedZh = JSON.parse(execFileSync(process.execPath, [HOOK_SCRIPT], {
+      input: JSON.stringify({ invocationNum: 0 }),
+      env,
+      encoding: 'utf8',
+    }));
+    assert.match(alertedZh.injectSteps[0].systemMessage.metadata.user_markdown, /AI 配额重置新动态/);
+    assert.match(alertedZh.injectSteps[0].systemMessage.metadata.user_markdown, /新一轮全局重置完成/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -400,6 +444,8 @@ test('radar-mcp stdio server handles handshake, UI injection escaping, and tools
     assert.equal(openTool._meta['com.google.antigravity/ui'].entrypoints.length, 2);
     const getTool = tools.result.tools.find(t => t.name === 'get_reset_radar');
     assert.deepEqual(getTool._meta.ui.visibility, ['app']);
+    const langTool = tools.result.tools.find(t => t.name === 'set_radar_language');
+    assert.deepEqual(langTool._meta.ui.visibility, ['app', 'model']);
 
     const resources = await send(3, 'resources/list');
     assert.equal(resources.result.resources[0].uri, 'ui://ai-reset-alert/radar.html');
@@ -412,7 +458,9 @@ test('radar-mcp stdio server handles handshake, UI injection escaping, and tools
 
     const openRes = await send(5, 'tools/call', { name: 'open_reset_radar' });
     assert.equal(openRes.result.structuredContent.available, true);
+    assert.equal(openRes.result.structuredContent.lang, 'en');
     assert.equal(openRes.result.structuredContent.unseen_keys.length, 1);
+    assert.match(openRes.result.content[0].text, /Latest public Codex \/ Antigravity quota reset status:/);
 
     const getRes = await send(6, 'tools/call', { name: 'get_reset_radar' });
     const parsedText = JSON.parse(getRes.result.content[0].text);
@@ -421,6 +469,15 @@ test('radar-mcp stdio server handles handshake, UI injection escaping, and tools
     const ackRes = await send(7, 'tools/call', { name: 'ack_reset_radar' });
     assert.deepEqual(ackRes.result.structuredContent.unseen_keys, []);
     assert.deepEqual(loadSnapshot(dir).unseen_keys, []);
+
+    const setZh = await send(8, 'tools/call', { name: 'set_radar_language', arguments: { lang: 'zh' } });
+    assert.equal(setZh.result.structuredContent.lang, 'zh');
+    const openZh = await send(9, 'tools/call', { name: 'open_reset_radar' });
+    assert.equal(openZh.result.structuredContent.lang, 'zh');
+    assert.match(openZh.result.content[0].text, /最新公开配额重置状态/);
+
+    const setEn = await send(10, 'tools/call', { name: 'set_radar_language', arguments: { lang: 'en' } });
+    assert.equal(setEn.result.structuredContent.lang, 'en');
   } finally {
     rl.close();
     child.kill();

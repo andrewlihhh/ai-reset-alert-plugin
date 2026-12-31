@@ -28,6 +28,14 @@ export function stampFilePath(dataDir) {
   return path.join(dataDir, 'refresh.stamp');
 }
 
+export function prefsFilePath(dataDir) {
+  return path.join(dataDir, 'radar-prefs.json');
+}
+
+export function normalizeLang(value) {
+  return String(value || '').trim().toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
 export function writeJsonAtomic(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
@@ -69,10 +77,29 @@ export function writeSeen(dataDir, keys) {
   writeJsonAtomic(seenFilePath(dataDir), { seen_keys: sorted });
 }
 
-function emptySnapshot() {
+export function readLang(dataDir, env = process.env) {
+  const prefs = readJsonSafe(prefsFilePath(dataDir));
+  if (prefs && typeof prefs === 'object' && typeof prefs.lang === 'string') {
+    const normalized = prefs.lang.trim().toLowerCase();
+    if (normalized === 'en' || normalized === 'zh') return normalized;
+  }
+  if (env?.AI_RESET_ALERT_LANG && String(env.AI_RESET_ALERT_LANG).trim()) {
+    return normalizeLang(env.AI_RESET_ALERT_LANG);
+  }
+  return 'en';
+}
+
+export function writeLang(dataDir, lang) {
+  const normalized = normalizeLang(lang);
+  writeJsonAtomic(prefsFilePath(dataDir), { lang: normalized });
+  return normalized;
+}
+
+function emptySnapshot(lang = 'en') {
   return {
     ok: true,
     available: false,
+    lang,
     generated_at: null,
     latest: { codex: null, antigravity: null },
     events: [],
@@ -101,11 +128,12 @@ export function externalSnapshotPath(env = process.env) {
 
 export function loadSnapshot(dataDir, options = {}) {
   const env = options.env || process.env;
+  const lang = readLang(dataDir, env);
   const overridePath = externalSnapshotPath(env);
   const targetPath = overridePath || stateFilePath(dataDir);
   const raw = readJsonSafe(targetPath);
   if (!raw || typeof raw !== 'object') {
-    return emptySnapshot();
+    return emptySnapshot(lang);
   }
   const latest = raw.latest && typeof raw.latest === 'object'
     ? { codex: raw.latest.codex || null, antigravity: raw.latest.antigravity || null }
@@ -115,6 +143,7 @@ export function loadSnapshot(dataDir, options = {}) {
   return {
     ok: true,
     available: true,
+    lang,
     generated_at: raw.generated_at || null,
     latest,
     events,
@@ -168,7 +197,9 @@ export async function refreshAndSave(dataDir, options = {}) {
         window_end: prev.window_end || '',
         models: Array.isArray(prev.models) ? prev.models : [],
         audience: prev.audience || '',
+        summary_en: prev.summary_en || '',
         summary_zh: prev.summary_zh || '',
+        text_en: prev.text_en || '',
         text_zh: prev.text_zh || '',
         quote_text: prev.quote_text || '',
         title: prev.title || '',
@@ -231,6 +262,7 @@ export async function refreshAndSave(dataDir, options = {}) {
   const snapshot = {
     ok: true,
     available: true,
+    lang: readLang(dataDir, env),
     generated_at: payload.generated_at,
     latest,
     events: serialized.slice(0, MAX_DISPLAY_EVENTS),

@@ -50,16 +50,34 @@ function spawnDetachedRefresh(dataDir) {
   }
 }
 
-function formatMarkdown(events) {
-  const lines = ['> [!TIP]', '> **⚡ AI 配额重置新动态**'];
+function formatMarkdown(events, lang = 'en') {
+  if (lang === 'zh') {
+    const lines = ['> [!TIP]', '> **⚡ AI 配额重置新动态**'];
+    for (const ev of events) {
+      const label = PLATFORM_NAMES[ev.platform] || ev.platform || 'AI';
+      const status = ev.status_label_zh || ev.status_label || ev.state || '更新';
+      const timeLabel = ev.time_label_zh || ev.time_label || ev.published_bj || '时间未知';
+      const detail = String(ev.detail_zh || '').trim();
+      const links = [];
+      if (ev.cn_url) links.push(`[公告页](${ev.cn_url})`);
+      if (ev.proof_url) links.push(`[X 原文](${ev.proof_url})`);
+      let entry = `> - **${label}** · \`${status}\` · ${timeLabel}`;
+      if (detail) entry += `\n>   ${detail}`;
+      if (links.length) entry += ` — ${links.join(' · ')}`;
+      lines.push(entry);
+    }
+    return lines.join('\n');
+  }
+
+  const lines = ['> [!TIP]', '> **⚡ New AI Quota Reset Update**'];
   for (const ev of events) {
     const label = PLATFORM_NAMES[ev.platform] || ev.platform || 'AI';
-    const status = ev.status_label || ev.state || '更新';
-    const timeLabel = ev.time_label || ev.published_bj || '时间未知';
-    const detail = String(ev.detail_zh || '').trim();
+    const status = ev.status_label_en || ev.state || 'Update';
+    const timeLabel = ev.time_label_en || ev.published_utc || 'Time unknown';
+    const detail = String(ev.detail_en || ev.quote_text || ev.title || ev.detail_zh || '').trim();
     const links = [];
-    if (ev.cn_url) links.push(`[公告页](${ev.cn_url})`);
-    if (ev.proof_url) links.push(`[X 原文](${ev.proof_url})`);
+    if (ev.cn_url) links.push(`[Announcement](${ev.cn_url})`);
+    if (ev.proof_url) links.push(`[X Post](${ev.proof_url})`);
     let entry = `> - **${label}** · \`${status}\` · ${timeLabel}`;
     if (detail) entry += `\n>   ${detail}`;
     if (links.length) entry += ` — ${links.join(' · ')}`;
@@ -121,7 +139,7 @@ function main() {
           systemMessage: {
             systemMessage: '',
             metadata: {
-              user_markdown: formatMarkdown(unseen),
+              user_markdown: formatMarkdown(unseen, snapshot.lang),
             },
           },
         },

@@ -9,7 +9,8 @@ A standalone, cross-platform, zero-runtime-dependency Antigravity plugin that tr
 - **6 public unauthenticated sources / 6 个公开无鉴权数据源**
   - Codex: `codexreset.fyi`, `aireset.dev/api/v1/codex.xml`, `codex-reset.com/feed.xml`
   - Antigravity (AGY): `antigravity-resets.com`, `antigravityreset.online`, `aireset.dev/api/v1/antigravity.xml`
-- **CRT Phosphor Radar MCP App (`ui://ai-reset-alert/radar.html`)**: Side-pane & global launcher displaying latest resets, Beijing time (UTC+8), source health, light/CRT theme toggle, one-click sync, and timeline history with reset gap calculation.
+- **CRT Phosphor Radar MCP App (`ui://ai-reset-alert/radar.html`)**: Side-pane & global launcher displaying latest resets, UTC (English default) or Beijing time (UTC+8, Chinese), source health, **`EN | 中文` language switcher**, light/CRT theme toggle, one-click sync, and timeline history with reset gap calculation.
+- **Bilingual (English default, switchable to Chinese)**: Defaults to English across the panel UI, MCP tool summaries, and `PreInvocation` hook callouts. Toggle anytime via the panel's `EN | 中文` switch, the `set_radar_language` MCP tool, or `AI_RESET_ALERT_LANG=en|zh`.
 - **Zero-Token PreInvocation Hook**: Silently seeds a baseline on cold start, surfaces only unseen reset updates via `user_markdown` (`systemMessage: ""`), and refreshes stale snapshots in the background (throttled detached process).
 - **Zero Runtime Dependencies**: Pure Node.js standard library (`node:http`, `node:https`, `node:net`, `node:tls`, `node:fs`, `node:path`) with built-in HTTP/HTTPS proxy `CONNECT` tunneling (`http_proxy` / `https_proxy` / `no_proxy`). Works on Linux, macOS, and Windows with Node.js >= 18.
 - **Cross-Feed Canonical Deduplication**: Prefers X status IDs, normalizes cross-feed prefixes (`aireset:codex:...`, `tag:codex-reset.com,2026:reset/...`), and never downgrades or falsely upgrades state rank (`codex-reset.com` stays `announced` rank 1).
@@ -33,7 +34,7 @@ agy plugin validate --strict .
 | Component | Path | Purpose |
 | :--- | :--- | :--- |
 | Manifest | `plugin.json` | Antigravity plugin metadata & suggested prompts |
-| MCP Server | `scripts/radar-mcp.mjs` | Stdio MCP server serving `open_reset_radar`, `get_reset_radar`, `refresh_reset_radar`, `ack_reset_radar` and `ui://ai-reset-alert/radar.html` |
+| MCP Server | `scripts/radar-mcp.mjs` | Stdio MCP server serving `open_reset_radar`, `get_reset_radar`, `refresh_reset_radar`, `ack_reset_radar`, `set_radar_language` and `ui://ai-reset-alert/radar.html` |
 | Lifecycle Hook | `scripts/reset-hook.mjs` | `PreInvocation` zero-token reminder hook with detached stale refresh |
 | Refresh CLI | `scripts/radar-refresh.mjs` | Standalone one-shot snapshot refresher (`--data-dir=...`) |
 | Skill | `skills/reset-radar/SKILL.md` | Guidance for inspecting and summarizing quota resets |
@@ -41,8 +42,9 @@ agy plugin validate --strict .
 
 ## Configuration / 可选环境变量
 
-No configuration or API keys are required. All state is stored atomically inside `${PLUGIN_DATA}` (`radar-state.json`, `hook-seen.json`, `refresh.stamp`).
+No configuration or API keys are required. All state is stored atomically inside `${PLUGIN_DATA}` (`radar-state.json`, `radar-prefs.json`, `hook-seen.json`, `refresh.stamp`).
 
+- `AI_RESET_ALERT_LANG`: Optional default display language (`en` or `zh`, defaults to `en` when no preference is saved in `radar-prefs.json`).
 - `HTTPS_PROXY` / `https_proxy` / `HTTP_PROXY` / `http_proxy`: Optional HTTP proxy for outbound feed fetches (respects `NO_PROXY` / `no_proxy`; intentionally ignores `ALL_PROXY`).
 - `AI_RESET_ALERT_SNAPSHOT`: Optional path to an external JSON snapshot file if you prefer feeding the plugin from a separate background daemon.
 

@@ -12,6 +12,7 @@ import {
   loadSnapshot,
   readSeen,
   refreshAndSave,
+  writeLang,
   writeSeen,
 } from './lib/state.mjs';
 
@@ -37,39 +38,53 @@ function toolDefs() {
   return [
     {
       name: 'open_reset_radar',
-      title: 'AI 重置雷达',
-      description: '打开 Codex 与 Antigravity (AGY) 官方配额重置雷达面板，查看最新重置时间、状态与历史时间轴。',
+      title: 'AI Reset Radar',
+      description: 'Open the Codex and Antigravity (AGY) public quota reset radar panel with latest reset times, status, and timeline history.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       _meta: {
         ui: { resourceUri: APP_URI, visibility: ['model', 'app'] },
         'com.google.antigravity/ui': {
           entrypoints: [
-            { type: 'aux_pane', title: 'AI 重置雷达' },
-            { type: 'global', title: 'AI 重置雷达' },
+            { type: 'aux_pane', title: 'AI Reset Radar' },
+            { type: 'global', title: 'AI Reset Radar' },
           ],
         },
       },
     },
     {
       name: 'get_reset_radar',
-      title: '读取 AI 重置雷达快照',
-      description: '返回当前 Codex 与 Antigravity (AGY) 重置雷达 JSON 快照（供面板调用）。',
+      title: 'Get AI Reset Radar Snapshot',
+      description: 'Return the current Codex and Antigravity (AGY) reset radar JSON snapshot for the panel UI.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       _meta: { ui: { visibility: ['app'] } },
     },
     {
       name: 'refresh_reset_radar',
-      title: '刷新 AI 重置源',
-      description: '立即轮询 Codex 与 Antigravity (AGY) 全部 6 个公开源并更新重置雷达快照。',
+      title: 'Refresh AI Reset Feeds',
+      description: 'Immediately poll all 6 public Codex and Antigravity (AGY) feeds and update the reset radar snapshot.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       _meta: { ui: { visibility: ['app', 'model'] } },
     },
     {
       name: 'ack_reset_radar',
-      title: '标记重置提醒已读',
-      description: '将当前最新的 Codex 与 AGY 重置事件标记为已读。',
+      title: 'Mark Reset Alerts Read',
+      description: 'Mark the latest Codex and AGY reset events as read.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'set_radar_language',
+      title: 'Set AI Reset Radar Language',
+      description: 'Switch AI Reset Radar display language between English (en, default) and Chinese (zh).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          lang: { type: 'string', enum: ['en', 'zh'] },
+        },
+        required: ['lang'],
+        additionalProperties: false,
+      },
+      _meta: { ui: { visibility: ['app', 'model'] } },
     },
   ];
 }
@@ -134,8 +149,8 @@ async function handleRequest(msg) {
         resources: [
           {
             uri: APP_URI,
-            name: 'AI 重置雷达面板',
-            description: 'CRT 荧光终端风格的 Codex & Antigravity 配额重置追踪面板',
+            name: 'AI Reset Radar Panel',
+            description: 'CRT phosphor terminal style Codex & Antigravity quota reset tracker panel',
             mimeType: 'text/html;profile=mcp-app',
             _meta: { ui: { prefersBorder: false } },
           },
@@ -182,7 +197,7 @@ async function handleRequest(msg) {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: summaryText(snap) }],
+          content: [{ type: 'text', text: summaryText(snap, snap.lang) }],
           structuredContent: snap,
         },
       };
@@ -207,11 +222,16 @@ async function handleRequest(msg) {
       if (res.failedSources.length > 0) {
         snap.refresh_note = res.failedSources.join('; ').slice(0, 400);
       }
-      let text = summaryText(snap);
+      const isZh = snap.lang === 'zh';
+      let text = summaryText(snap, snap.lang);
       if (!res.ok) {
-        text = `全部数据源刷新失败（${snap.refresh_note || 'network error'}），以下为当前快照：\n${text}`;
+        text = isZh
+          ? `全部数据源刷新失败（${snap.refresh_note || 'network error'}），以下为当前快照：\n${text}`
+          : `All feeds failed to refresh (${snap.refresh_note || 'network error'}). Showing cached snapshot:\n${text}`;
       } else if (res.failedSources.length > 0) {
-        text = `部分数据源刷新失败（${res.succeededCount}/${res.totalCount} 成功），以下为最新快照：\n${text}`;
+        text = isZh
+          ? `部分数据源刷新失败（${res.succeededCount}/${res.totalCount} 成功），以下为最新快照：\n${text}`
+          : `Partial feed refresh (${res.succeededCount}/${res.totalCount} succeeded). Latest snapshot:\n${text}`;
       }
       return {
         jsonrpc: '2.0',
@@ -231,6 +251,26 @@ async function handleRequest(msg) {
       }
       writeSeen(DATA_DIR, seen);
       snap.unseen_keys = [];
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(snap) }],
+          structuredContent: snap,
+        },
+      };
+    }
+    if (toolName === 'set_radar_language') {
+      const lang = params.arguments?.lang;
+      if (lang !== 'en' && lang !== 'zh') {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32602, message: 'Invalid lang argument: expected "en" or "zh"' },
+        };
+      }
+      writeLang(DATA_DIR, lang);
+      const snap = loadSnapshot(DATA_DIR);
       return {
         jsonrpc: '2.0',
         id,

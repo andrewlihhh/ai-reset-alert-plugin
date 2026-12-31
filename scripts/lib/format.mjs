@@ -15,11 +15,17 @@ export const STATE_NAMES = {
   announced: '公告',
   completed: '已生效/已重置',
 };
-export const STATUS_LABELS = {
+export const STATUS_LABELS_ZH = {
   scheduled: '重置预告',
   announced: '重置公告',
   completed: '已生效/已重置',
 };
+export const STATUS_LABELS_EN = {
+  scheduled: 'Scheduled',
+  announced: 'Announced',
+  completed: 'Completed',
+};
+export const STATUS_LABELS = STATUS_LABELS_ZH;
 
 const TWEET_URL_RE = /https?:\/\/(?:x|twitter)\.com\/[^/\s]+\/status\/(\d+)/i;
 const RAW_TWEET_ID_RE = /^(?:x-)?(\d{15,22})$/;
@@ -79,9 +85,9 @@ export function asDate(value) {
   return new Date(ts);
 }
 
-function bjParts(date) {
+function tzParts(date, timeZone) {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
+    timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -98,11 +104,26 @@ function bjParts(date) {
   };
 }
 
+function bjParts(date) {
+  return tzParts(date, 'Asia/Shanghai');
+}
+
+function utcParts(date) {
+  return tzParts(date, 'UTC');
+}
+
 export function beijingTime(value) {
   const date = asDate(value);
   if (!date) return asString(value) || '未知';
   const { date: d, time: t } = bjParts(date);
   return `${d} ${t} 北京时间`;
+}
+
+export function utcTime(value) {
+  const date = asDate(value);
+  if (!date) return asString(value) || 'Unknown';
+  const { date: d, time: t } = utcParts(date);
+  return `${d} ${t} UTC`;
 }
 
 export function cnEventUrl(event) {
@@ -160,9 +181,46 @@ export function buildEventMeta(event, isUpgrade = false) {
 
   return {
     platform: PLATFORM_NAMES[event.platform] || event.platform,
-    status: isUpgrade ? '状态升级·已生效' : (STATUS_LABELS[event.state] || event.state),
+    status: isUpgrade ? '状态升级·已生效' : (STATUS_LABELS_ZH[event.state] || event.state),
     time: timeText,
     detail: singleLine(parts.join('；'), 180),
+    cn_url: cnEventUrl(event),
+    proof_url: asString(event.proof_url),
+  };
+}
+
+export function buildEventMetaEn(event, isUpgrade = false) {
+  const pubDt = asDate(event.published_at);
+  const endDt = asDate(event.window_end);
+  let timeText;
+  if (pubDt && endDt) {
+    const p = utcParts(pubDt);
+    const e = utcParts(endDt);
+    timeText = `${p.date} ${p.time} UTC (est. by ${e.time} UTC)`;
+  } else if (event.published_at) {
+    timeText = utcTime(event.published_at);
+  } else {
+    timeText = utcTime(new Date().toISOString());
+  }
+
+  const summary =
+    cleanEventText(event.summary_en) ||
+    cleanEventText(event.text_en) ||
+    cleanEventText(event.quote_text) ||
+    cleanEventText(event.title) ||
+    cleanEventText(event.summary_zh) ||
+    'View official announcement details';
+  const parts = [];
+  if (event.models && event.models.length) {
+    parts.push(`Models: ${event.models.join('/')}`);
+  }
+  parts.push(summary);
+
+  return {
+    platform: PLATFORM_NAMES[event.platform] || event.platform,
+    status: isUpgrade ? 'Upgraded · Completed' : (STATUS_LABELS_EN[event.state] || event.state),
+    time: timeText,
+    detail: singleLine(parts.join(' · '), 180),
     cn_url: cnEventUrl(event),
     proof_url: asString(event.proof_url),
   };
@@ -191,7 +249,9 @@ export function mergePair(left, right) {
     'published_at',
     'window_end',
     'audience',
+    'summary_en',
     'summary_zh',
+    'text_en',
     'text_zh',
     'quote_text',
     'title',
@@ -224,7 +284,8 @@ export function mergeEvents(events) {
 export function serializeEvent(event, notifiedRank = 0) {
   const stateRank = STATE_RANK[event.state] || 0;
   const effectiveRank = Math.max(stateRank, notifiedRank || 0);
-  const meta = buildEventMeta(event, false);
+  const metaZh = buildEventMeta(event, false);
+  const metaEn = buildEventMetaEn(event, false);
   return {
     key: `${event.platform}:${event.canonical_id}:${effectiveRank}`,
     platform: event.platform,
@@ -233,43 +294,78 @@ export function serializeEvent(event, notifiedRank = 0) {
     state_rank: stateRank,
     published_at: asString(event.published_at),
     published_bj: event.published_at ? beijingTime(event.published_at) : '',
+    published_utc: event.published_at ? utcTime(event.published_at) : '',
     window_end: asString(event.window_end),
     window_end_bj: event.window_end ? beijingTime(event.window_end) : '',
+    window_end_utc: event.window_end ? utcTime(event.window_end) : '',
     models: asList(event.models),
     audience: asString(event.audience),
     title: asString(event.title),
+    summary_en: asString(event.summary_en),
     summary_zh: asString(event.summary_zh),
+    text_en: asString(event.text_en),
     text_zh: asString(event.text_zh),
     quote_text: asString(event.quote_text),
-    detail_zh: meta.detail,
-    status_label: meta.status,
-    time_label: meta.time,
-    cn_url: meta.cn_url,
-    proof_url: meta.proof_url,
+    detail_en: metaEn.detail,
+    detail_zh: metaZh.detail,
+    status_label: metaZh.status,
+    status_label_en: metaEn.status,
+    status_label_zh: metaZh.status,
+    time_label: metaZh.time,
+    time_label_en: metaEn.time,
+    time_label_zh: metaZh.time,
+    cn_url: metaZh.cn_url,
+    proof_url: metaZh.proof_url,
     source_names: asList(event.source_names),
     author_name: asString(event.author_name),
     author_handle: asString(event.author_handle),
   };
 }
 
-export function summaryText(snapshot) {
-  if (!snapshot || !snapshot.available) {
-    return 'AI 重置快照尚未生成，请先点击刷新或调用 refresh_reset_radar。';
+export function summaryText(snapshot, lang = 'en') {
+  const effectiveLang = (lang || snapshot?.lang || 'en') === 'zh' ? 'zh' : 'en';
+  if (effectiveLang === 'zh') {
+    if (!snapshot || !snapshot.available) {
+      return 'AI 重置快照尚未生成，请先点击刷新或调用 refresh_reset_radar。';
+    }
+    const lines = ['Codex / Antigravity 最新公开配额重置状态：'];
+    for (const platform of PLATFORMS) {
+      const ev = snapshot.latest?.[platform];
+      const label = PLATFORM_NAMES[platform];
+      if (ev) {
+        lines.push(`- ${label}: ${ev.status_label_zh || ev.status_label || ev.state} · ${ev.time_label_zh || ev.time_label || ''}`);
+        if (ev.detail_zh) lines.push(`  ${ev.detail_zh}`);
+        if (ev.cn_url) lines.push(`  公告页: ${ev.cn_url}`);
+      } else {
+        lines.push(`- ${label}: 暂无记录`);
+      }
+    }
+    if (snapshot.generated_at) {
+      lines.push(`快照时间: ${beijingTime(snapshot.generated_at)}`);
+    }
+    return lines.join('\n');
   }
-  const lines = ['Codex / Antigravity 最新公开配额重置状态：'];
+
+  if (!snapshot || !snapshot.available) {
+    return 'AI reset snapshot is not generated yet. Click Refresh or call refresh_reset_radar.';
+  }
+  const lines = ['Latest public Codex / Antigravity quota reset status:'];
   for (const platform of PLATFORMS) {
     const ev = snapshot.latest?.[platform];
     const label = PLATFORM_NAMES[platform];
     if (ev) {
-      lines.push(`- ${label}: ${ev.status_label || ev.state} · ${ev.time_label || ''}`);
-      if (ev.detail_zh) lines.push(`  ${ev.detail_zh}`);
-      if (ev.cn_url) lines.push(`  公告页: ${ev.cn_url}`);
+      const status = ev.status_label_en || STATUS_LABELS_EN[ev.state] || ev.state;
+      const time = ev.time_label_en || (ev.published_at ? utcTime(ev.published_at) : '');
+      const detail = ev.detail_en || ev.quote_text || ev.title || ev.detail_zh || '';
+      lines.push(`- ${label}: ${status} · ${time}`);
+      if (detail) lines.push(`  ${detail}`);
+      if (ev.cn_url) lines.push(`  Feed: ${ev.cn_url}`);
     } else {
-      lines.push(`- ${label}: 暂无记录`);
+      lines.push(`- ${label}: No record yet`);
     }
   }
   if (snapshot.generated_at) {
-    lines.push(`快照时间: ${beijingTime(snapshot.generated_at)}`);
+    lines.push(`Snapshot updated: ${utcTime(snapshot.generated_at)}`);
   }
   return lines.join('\n');
 }
